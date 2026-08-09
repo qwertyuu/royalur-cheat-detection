@@ -7,7 +7,7 @@ is a handoff so work can continue in a new session/tool without losing context.
 ## Setup
 
 - Project root: `royalur-cheat-detection/` (sibling dir to this repo's other
-  projects). venv at `venv/`, deps in `requirements.txt`.
+  projects). venv at `venv/`, deps in `pyproject.toml`.
 - API key lives in `.env` as `ROYALUR_API_KEY` (gitignored). Base URL
   `https://api.royalur.net/api/v1`, bearer auth, 600 req/min.
 - `src/api_client.py` — thin wrapper (`RoyalUrClient`), handles 429 backoff.

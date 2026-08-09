@@ -87,8 +87,7 @@ royalur-cheat-detection/
 ├── paddy_handoff.pmd                     # Interactive PMD notebook: developer-facing handoff & summary
 ├── 02_game_phase_dynamics.pmd            # Interactive PMD notebook: early/mid/late-game structural analysis
 ├── 03_risk_and_loss_aversion.pmd         # Interactive PMD notebook: hazard table & loss-aversion fingerprints
-├── pyproject.toml                        # Build configuration & metadata
-└── requirements.txt                      # Dependencies list
+└── pyproject.toml                        # Build configuration & dependencies
 ```
 
 ### Browsing the notebooks

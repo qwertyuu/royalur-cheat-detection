@@ -29,6 +29,7 @@ dependencies = [
     "duckdb>=1.0",
     "pyarrow>=15.0",
     "tqdm>=4.66",
+    "royalur @ git+https://github.com/RosetteGames/royalur-python.git",
 ]
 
 [project.optional-dependencies]
