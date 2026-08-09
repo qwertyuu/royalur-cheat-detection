@@ -1,0 +1,32 @@
+# Environment and credentials
+.env
+.env.local
+venv/
+.venv/
+env/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Data files & databases (large / generated)
+data/*.jsonl
+data/*.parquet
+data/*.duckdb
+data/raw/
+data/models/
+
+# Generated plot outputs & exported CSVs
+output/*.png
+output/*.csv
+output/
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

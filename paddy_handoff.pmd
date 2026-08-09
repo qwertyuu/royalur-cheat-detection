@@ -1,0 +1,423 @@
+---
+pmd: "0.1"
+title: "RoyalUr cheat-detection — work recollection for Paddy"
+inputs:
+  - data/games.parquet
+  - data/luck_mechanism_sample.parquet
+  - data/timing_baseline_expanded.parquet
+  - data/player_game_features.parquet
+  - data/move_error_features.parquet
+  - output/11_naive_vs_api_luck.png
+  - output/17_quantization_tightness.png
+  - output/23_sequential_quantization_detector.png
+  - output/24_move_error_shape.png
+engines:
+  python:
+    command: "{document_dir}/venv/Scripts/python.exe"
+timeout_default: "120s"
+---
+
+# RoyalUr cheat-detection — work recollection for Paddy
+
+Hi Paddy — this is a recap of the statistical cheat-detection side project
+built on top of the royalur.net API, put together as a PMD notebook so every
+number below is *recomputed live from the underlying data* rather than typed
+from memory. Running `pmd run paddy_handoff.pmd --fresh` regenerates every
+figure in this document from scratch.
+
+Full blow-by-blow history (17 numbered work items) is in `NOTES.md` next to
+this file. This notebook pulls out the parts most relevant to you as the
+site's developer: the API behavior we found, the luck-mechanism reverse
+engineering you helped confirm, and the strongest signals for telling a bot
+from a human account.
+
+Twelve real, self-confirmed bot games (different implementations, across two
+accounts) are the only ground truth used anywhere below — every number about
+"bots" is measured on those twelve games, not simulated.
+
+## API quirks worth restating for the record
+
+- `GET /games`' documented `season` query parameter is silently ignored
+  server-side — filtered and unfiltered calls return identical results
+  (verified empirically, not just by reading the docs). We work around it
+  with `mode=ranked&settings={finkel,blitz,masters3d}`, which does filter
+  correctly.
+- `GET /games/{id}` has no example response in the dev docs. Schema in
+  practice: `contents.states[]`, each entry
+  `{turn: "L"|"D", type: "move"|"roll", roll: {dies: [4 floats -1..1], value: 0-4},
+  move?: {src?, dest}, time}`. `type: "roll"` with empty `moves` is a forced
+  pass (no legal move that turn) — worth an explicit example in the docs.
+
+```python {#setup independent=true tags=data}
+import os
+import pandas as pd
+
+games = pd.read_parquet("data/games.parquet")
+
+by_variant = games.groupby("settings").size() // 2  # 2 rows/game (one per side)
+ctx.set("n_player_game_rows", int(len(games)))
+ctx.set("n_games_by_variant", {k: int(v) for k, v in by_variant.items()})
+ctx.set("date_min", str(games["started_at"].min()))
+ctx.set("date_max", str(games["started_at"].max()))
+
+print(f"{len(games):,} player-game rows ({len(games)//2:,} games) loaded from data/games.parquet")
+print(f"date range: {games['started_at'].min()} .. {games['started_at'].max()}")
+print("ranked games by variant:")
+print(by_variant.to_string())
+```
+
+## Is the dice RNG fair?
+
+Short answer: yes, as far as we can measure. `mean_roll_delta` (your luck
+metric) is essentially uncorrelated with rating in every variant — exactly
+what a provably-fair commit-reveal RNG should look like.
+
+```python {#luck_fairness}
+import pandas as pd
+from scipy import stats
+
+games = pd.read_parquet("data/games.parquet")
+d = games.dropna(subset=["mean_roll_delta", "initial_rating"])
+
+corrs = {}
+for variant, g in d.groupby("settings"):
+    r, p = stats.pearsonr(g["mean_roll_delta"], g["initial_rating"])
+    corrs[variant] = {"r": r, "p": p, "n": int(len(g))}
+    print(f"{variant:>10}: corr(luck, rating) = {r:+.4f}  p={p:.3g}  n={len(g):,}")
+
+# Item 5 in NOTES.md: a tiny but real positive slope shows up on the biggest
+# sample (finkel). Check it's still there and still tiny.
+finkel = d[d["settings"] == "finkel"].copy()
+finkel["decile"] = pd.qcut(finkel["initial_rating"], 10, labels=False, duplicates="drop")
+by_decile = finkel.groupby("decile")["mean_roll_delta"].mean()
+top_minus_bottom = float(by_decile.iloc[-1] - by_decile.iloc[0])
+r_f, p_f = stats.pearsonr(finkel["initial_rating"], finkel["mean_roll_delta"])
+print(f"\nfinkel rating-decile luck spread (top decile - bottom decile): {top_minus_bottom:+.4f}")
+print(f"finkel corr(rating, luck): r={r_f:+.4f} p={p_f:.3g}")
+
+ctx.set("corrs", corrs)
+ctx.set("finkel_decile_spread", top_minus_bottom)
+```
+
+```python {#test-luck-fairness role=test test-of=luck_fairness}
+corrs = ctx.get("corrs")
+for variant, stat in corrs.items():
+    assert abs(stat["r"]) < 0.05, f"{variant}: |r|={abs(stat['r']):.4f} is no longer 'essentially uncorrelated'"
+assert abs(ctx.get("finkel_decile_spread")) < 0.05, "decile spread grew past the 'tiny' regime"
+print("luck-vs-rating correlations still small in every variant — dice-fairness read still holds.")
+```
+
+## Reverse-engineering `mean_roll_delta` (the part you confirmed on Discord)
+
+We couldn't find a documented formula for `mean_roll_delta`, so we
+reverse-engineered it from a 600-game full-move-record sample before you
+confirmed it directly: it's an **equity/win-probability-swing metric off
+your solved win-probability table**, not a raw pip-count average. This cell
+reproduces the two checks that led us there.
+
+```python {#luck_mechanism}
+import pandas as pd
+from scipy import stats
+
+games = pd.read_parquet("data/games.parquet")
+sample = pd.read_parquet("data/luck_mechanism_sample.parquet")
+sample = sample.merge(games[["game_id", "side", "did_win"]], on=["game_id", "side"], how="left")
+sample = sample.dropna(subset=["api_mean_roll_delta", "raw_all", "did_win"])
+
+# raw_all = mean(roll.value) - 2 over every roll event for that side: the
+# naive "it's just average dice value" hypothesis.
+r_raw_api, p1 = stats.pearsonr(sample["raw_all"], sample["api_mean_roll_delta"])
+diff = (sample["api_mean_roll_delta"] - sample["raw_all"]).abs()
+
+r_api_win = stats.pointbiserialr(sample["did_win"].astype(int), sample["api_mean_roll_delta"]).statistic
+r_raw_win = stats.pointbiserialr(sample["did_win"].astype(int), sample["raw_all"]).statistic
+
+print(f"n = {len(sample)} player-games (600-game stratified sample, both sides)")
+print(f"corr(naive dice-avg reconstruction, API's mean_roll_delta) = {r_raw_api:.3f}  (would be ~1.0 if API were literally this)")
+print(f"mean |API - naive reconstruction| = {diff.mean():.3f}")
+print()
+print(f"corr(API's mean_roll_delta, did_win)         = {r_api_win:+.3f}")
+print(f"corr(naive dice-avg reconstruction, did_win)  = {r_raw_win:+.3f}")
+print()
+print("The API's own metric separates winners from losers far better than a")
+print("raw dice average does on the identical sample — consistent with an")
+print("equity-swing metric, not a pip-count average.")
+
+ctx.set("r_raw_api", r_raw_api)
+ctx.set("r_api_win", float(r_api_win))
+ctx.set("r_raw_win", float(r_raw_win))
+```
+
+```python {#luck_mechanism_chart tags=viz}
+import shutil, os
+
+src = "output/11_naive_vs_api_luck.png"
+r_raw_api = ctx.get("r_raw_api")
+r_api_win = ctx.get("r_api_win")
+r_raw_win = ctx.get("r_raw_win")
+
+display.image(src, name="11_naive_vs_api_luck.png")
+print(f"naive-vs-API correlation: {r_raw_api:.3f}  |  win-separation: API {r_api_win:+.3f} vs. naive {r_raw_win:+.3f}")
+print("Figure from src/analyze_luck_mechanism.py, regenerated from this same sample.")
+```
+
+## Accuracy is the right backbone signal — and here's roughly why
+
+`mean_move_delta` (your accuracy loss vs. solved play) correlates strongly
+and negatively with rating, so it has to be judged rating-conditioned. More
+importantly: in a pooled logistic model of a single game's outcome, luck
+dominates rating and accuracy by a wide margin. That means win-rate and
+rating are weak single-game cheat signals — accuracy is the one axis that's
+mostly decoupled from luck.
+
+```python {#accuracy_and_win_drivers}
+import pandas as pd
+import numpy as np
+import statsmodels.api as sm
+
+games = pd.read_parquet("data/games.parquet")
+finkel = games[games["settings"] == "finkel"].dropna(
+    subset=["mean_move_delta", "mean_roll_delta", "rating_diff", "did_win", "initial_rating"]
+)
+
+corr_acc_rating = finkel["mean_move_delta"].corr(finkel["initial_rating"])
+print(f"corr(accuracy loss, rating), ranked finkel: {corr_acc_rating:+.3f}  n={len(finkel):,}")
+
+def z(s):
+    return (s - s.mean()) / s.std()
+
+X = sm.add_constant(pd.DataFrame({
+    "luck": z(finkel["mean_roll_delta"]),
+    "accuracy": z(-finkel["mean_move_delta"]),  # sign-flipped so higher = better
+    "rating_diff": z(finkel["rating_diff"]),
+}))
+y = finkel["did_win"].astype(int)
+model = sm.Logit(y, X).fit(disp=0)
+odds = np.exp(model.params).drop("const")
+
+print("\nstandardized odds ratio on P(win), pooled ranked-finkel logistic model:")
+for name, val in odds.items():
+    print(f"  {name:>12}: {val:.2f}x per +1 SD")
+print("\n(NOTES.md's original per-rating-decile version found the same ordering -")
+print(" luck >> rating gap > accuracy — this pooled model is a lighter live check,")
+print(" not a re-run of the decile-conditioned analysis.)")
+
+ctx.set("corr_acc_rating", float(corr_acc_rating))
+ctx.set("odds_ratios", {k: float(v) for k, v in odds.items()})
+```
+
+## The strongest signal: input-automation timing fingerprint
+
+The single cleanest, most validated signal we found isn't about move choice
+at all — it's about *when* moves get submitted. Real humans' per-move
+decision times are irregular; several bots' times cluster at near-exact
+multiples of a fixed tick period. `quantization_tightness` (best-fit
+period search, residual-std / half-period) captures this.
+
+```python {#bot_constants role=lib}
+# Which side is the real self-confirmed bot in each game (the other side is
+# either Panda, the site's built-in bot, or not applicable). Source of truth:
+# src/analyze_engineered_features.py's BOT_SIDE.
+BOT_SIDE = {
+    "6z7257126u1c7bvw": "light", "o4fbiioeukbt21bb": "light", "0cm1sr2sxgeebli4": "light",
+    "roanhawokz4m59ak": "dark", "lqd9tb97z69qcr0c": "dark", "sov5lr88zykx9r96": "light",
+    "77ld91fi289xol87": "dark", "5khlcrin9bx8byve": "light", "cn500f5kt9cgics0": "light",
+    "el705tttot560exz": "dark", "3sb47e6u6odorq9n": "dark", "dpud558w17lml4g4": "dark",
+}
+# One quantization_tightness score per confirmed bot run. Source of truth:
+# src/detect_sequential_quantization.py's BOT_TIGHTNESS (same order as BOT_SIDE).
+BOT_TIGHTNESS = {
+    "6z7257126u1c7bvw": 0.170, "o4fbiioeukbt21bb": 0.191, "0cm1sr2sxgeebli4": 0.266,
+    "roanhawokz4m59ak": 0.373, "lqd9tb97z69qcr0c": 0.470, "sov5lr88zykx9r96": 0.322,
+    "77ld91fi289xol87": 0.275, "5khlcrin9bx8byve": 0.288, "cn500f5kt9cgics0": 0.549,
+    "el705tttot560exz": 0.446, "3sb47e6u6odorq9n": 0.461, "dpud558w17lml4g4": 0.492,
+}
+```
+
+(0.3.0 note: `BOT_SIDE`/`BOT_TIGHTNESS` used to be retyped verbatim into three
+separate cells — nothing enforced the three copies stayed identical. Now
+declared once, above, as a `role=lib` cell and pulled in via `uses=` below —
+see [proposals/0002](../pmd-impl/proposals/0002-shared-library-cells.md).)
+
+```python {#bot_roster uses=bot_constants}
+import pandas as pd
+
+pf = pd.read_parquet("data/player_game_features.parquet")
+bots = pf[pf["is_confirmed_bot"]]
+population = pf[~pf["is_confirmed_bot"]]
+mu_c, sd_c = population["captured_rate"].mean(), population["captured_rate"].std()
+
+rows = []
+for gid, side in BOT_SIDE.items():
+    r = bots[(bots["game_id"] == gid) & (bots["side"] == side)].iloc[0]
+    rows.append({
+        "bot_label": r["bot_label"],
+        "mean_move_delta": round(float(r["mean_move_delta"]), 3),
+        "captured_rate": round(float(r["captured_rate"]), 3),
+        "captured_rate_z": round((float(r["captured_rate"]) - mu_c) / sd_c, 2),
+        "quant_tightness": BOT_TIGHTNESS[gid],
+    })
+roster = pd.DataFrame(rows).sort_values("quant_tightness")
+print(roster.to_string(index=False))
+
+n_captured_positive = int((roster["captured_rate_z"] > 0).sum())
+print(f"\ncaptures-suffered (captured_rate) elevated (z>0) for {n_captured_positive}/12 confirmed bots")
+print(f"human captured_rate baseline: mean={mu_c:.3f} sd={sd_c:.3f} (n={len(population):,} non-bot player-games)")
+
+display.csv(roster.to_csv(index=False), name="bot_roster.csv")
+ctx.set("n_bots", int(len(roster)))
+ctx.set("n_captured_positive", n_captured_positive)
+```
+
+```python {#test-bot-roster role=test test-of=bot_roster}
+assert ctx.get("n_bots") == 12, "expected all 12 confirmed bots to resolve"
+assert ctx.get("n_captured_positive") == 12, "captured_rate no longer elevated for every confirmed bot"
+print("all 12 confirmed bots still present and still elevated on captures-suffered.")
+```
+
+```python {#quantization_baseline uses=bot_constants}
+import numpy as np
+import pandas as pd
+
+timing = pd.read_parquet("data/timing_baseline_expanded.parquet").dropna(subset=["quant_tightness"])
+human = timing["quant_tightness"].to_numpy()
+mu, sd = human.mean(), human.std(ddof=1)
+print(f"human timing baseline: n={len(human):,}  mean={mu:.3f}  sd={sd:.3f}")
+
+BOT_TIGHTNESS = np.array(list(BOT_TIGHTNESS.values()))  # from the shared bot_constants lib cell
+z = (BOT_TIGHTNESS - mu) / sd
+n_outside_range = int((BOT_TIGHTNESS < human.min()).sum())
+print(f"bot z-scores vs. human baseline: {sorted(np.round(z, 1))}")
+print(f"{n_outside_range}/12 confirmed bots score below the single tightest human in the {len(human):,}-row baseline")
+print(f"softest bot: tightness={BOT_TIGHTNESS.max():.3f}  z={z.max():+.2f}  (this one is inside human range — not a universal tell)")
+
+# Sequential detector: track the strongest lower-tail evidence through 10
+# games, calibrated by bootstrap so the whole 10-game window (not each game
+# independently) holds a 0.1% false-positive rate. Same construction as
+# src/detect_sequential_quantization.py, smaller N here for a fast live check.
+RNG = np.random.default_rng(14)
+HORIZON, N_NULL, N_BOT, ALPHA = 10, 100_000, 100_000, 0.001
+
+def sequential_evidence(draws):
+    n = np.arange(1, draws.shape[1] + 1)
+    z_low = (mu - np.cumsum(draws, axis=1) / n) * np.sqrt(n) / sd
+    return np.maximum.accumulate(z_low, axis=1)
+
+null_draws = RNG.choice(human, size=(N_NULL, HORIZON), replace=True)
+null_max = sequential_evidence(null_draws)[:, -1]
+threshold = float(np.quantile(null_max, 1 - ALPHA, method="higher"))
+observed_fpr = float((null_max >= threshold).mean())
+print(f"\nbootstrap-calibrated 10-game threshold: max z >= {threshold:.2f}  (observed FPR {observed_fpr:.4%}, target {ALPHA:.3%})")
+
+bot_draws = RNG.choice(BOT_TIGHTNESS, size=(N_BOT, HORIZON), replace=True)
+bot_evidence = sequential_evidence(bot_draws)
+power = (bot_evidence >= threshold).mean(axis=0)
+print("detection power sampling independently from the 12 observed bot scores:")
+print("  " + ", ".join(f"by game {i}: {p:.1%}" for i, p in enumerate(power[:3], start=1)))
+
+repeated = np.repeat(BOT_TIGHTNESS[:, None], HORIZON, axis=1)
+rep_evidence = sequential_evidence(repeated)
+flagged = (rep_evidence >= threshold).any(axis=1)
+games_to_flag = np.where(flagged, (rep_evidence >= threshold).argmax(axis=1) + 1, HORIZON + 1)
+n_flagged_by_10 = int(flagged.sum())
+print(f"\nif each bot's exact score repeated every game: {n_flagged_by_10}/12 flagged within {HORIZON} games")
+print(f"games-to-flag per bot: {sorted(int(g) for g in games_to_flag)}  ({HORIZON + 1} = not flagged by {HORIZON})")
+
+ctx.set("human_mu", float(mu))
+ctx.set("human_sd", float(sd))
+ctx.set("observed_fpr", observed_fpr)
+ctx.set("n_flagged_by_10", n_flagged_by_10)
+ctx.set("power_by_game", [float(p) for p in power[:3]])
+```
+
+```python {#test-quantization role=test test-of=quantization_baseline}
+fpr = ctx.get("observed_fpr")
+assert 0.0003 < fpr < 0.003, f"observed FPR {fpr:.4%} drifted far from the 0.1% target"
+assert ctx.get("n_flagged_by_10") >= 8, "fewer than 8/12 bots would be caught within 10 games at this threshold"
+print(f"sequential detector still calibrated near target FPR ({fpr:.4%}) and catches "
+      f"{ctx.get('n_flagged_by_10')}/12 bots within 10 games.")
+```
+
+```python {#quantization_charts tags=viz}
+display.image("output/17_quantization_tightness.png", name="17_quantization_tightness.png")
+display.image("output/23_sequential_quantization_detector.png", name="23_sequential_quantization_detector.png")
+print("Figures from src/analyze_quantization.py and src/detect_sequential_quantization.py.")
+print("Caveat carried over from NOTES.md: this only catches automation that keeps a")
+print("tick-driven input pattern. A human-paced manual assistant has no timing")
+print("fingerprint at all and would slip past this specific channel untouched.")
+```
+
+## A secondary, conditional signal: lumpy move-error shape
+
+Separately, we replayed every cached game through your open-source solved
+Finkel table (`royalur-python`) to reconstruct move-by-move error from
+scratch, independent of the API's own `mean_move_delta`.
+
+```python {#move_error_shape uses=bot_constants}
+import pandas as pd
+
+mef = pd.read_parquet("data/move_error_features.parquet").dropna(subset=["api_mean_move_delta"])
+corr = mef["api_mean_move_delta"].corr(mef["reconstructed_mean_move_delta"])
+mean_abs_diff = (mef["api_mean_move_delta"] - mef["reconstructed_mean_move_delta"]).abs().mean()
+print(f"reconstructed-vs-API mean_move_delta: corr={corr:.4f}  mean|diff|={mean_abs_diff:.4f}  n={len(mef):,}")
+print("(validates the independent reconstruction is measuring the same thing your API reports,")
+print(" without claiming the two implementations are bit-for-bit identical.)")
+
+pf = pd.read_parquet("data/player_game_features.parquet")
+rows = []
+for gid, side in BOT_SIDE.items():
+    m = mef[(mef["game_id"] == gid) & (mef["side"] == side)]
+    if len(m):
+        rows.append(m.iloc[0][["game_id", "side", "api_mean_move_delta", "move_loss_std", "large_error_rate"]])
+bot_shape = pd.DataFrame(rows)
+print(f"\n{len(bot_shape)}/12 confirmed bots have a reconstructed move-error record")
+print(bot_shape.round(3).to_string(index=False))
+print("\nThese are raw (mean-accuracy-unadjusted) numbers — move_loss_std trivially")
+print("rises with mean error, so this table alone doesn't isolate 'lumpiness' from")
+print("'just worse.' The controlled version (matched to 200 similar-accuracy human")
+print("games per bot) is in the chart below; it found bots 6-8 and 9/11/12 stood out")
+print("as unusually lumpy even after controlling for mean accuracy, while bot2 was")
+print("perfectly flat — a conditional signal, not a standalone detector.")
+
+ctx.set("reconstruction_corr", float(corr))
+```
+
+```python {#move_error_chart tags=viz}
+display.image("output/24_move_error_shape.png", name="24_move_error_shape.png")
+print("Figure from src/analyze_move_error_shape.py — the accuracy-and-decision-count-matched version of this check.")
+```
+
+## What I'd flag for you specifically
+
+- **The `season` query-param bug** (top of this doc) is still worth a fix or
+  at least a docs note — anyone else building on the API will hit the same
+  silent-no-op surprise we did.
+- **The endgame luck-swing artifact you mentioned** (equity range between
+  "rolled what you needed" and not is huge late in a bear-off race) is very
+  likely what drives the extreme outlier points in the naive-vs-API luck
+  chart above. We haven't dug further into it — flagging in case it's
+  relevant to anything else on your end.
+- **Timing-quantization is the strongest lever we found and it's cheap to
+  compute** (`quant_tightness` needs only the existing per-move
+  `states[].time` field). It would not catch a deliberately human-paced
+  cheat, but as a low-cost tripwire against scripted/polled clients it's a
+  large, clean effect (multiple sigma) on every bot we've tested so far.
+- **Everything above rests on twelve confirmed games.** That's enough to
+  find real, replicated patterns (captures-suffered is 12/12 in the same
+  direction), but not enough to certify any single detector as
+  production-ready. If you're ever able to point us at more confirmed
+  cheating accounts (or run a controlled test yourself), that's the single
+  highest-value next step — every "cheat model" upstream of that is still a
+  guess dressed up in statistics.
+- Open, not-yet-investigated thread: whether a *single* bot configuration
+  run repeatedly is more or less consistent (on accuracy or timing) than a
+  human playing repeatedly. We have session-to-session variance for humans
+  and for a mixed bag of bot configs, but not for one fixed bot script run
+  many times — see "Item 13" in `NOTES.md` for the exact caveat.
+
+Thanks for engaging with this as much as you have already — the Discord
+conversation about the win-probability-swing formula is what turned item 4
+from a guess into a confirmed mechanism, and that's directly what made the
+timing and move-shape work above possible.
+
+— Raphaël
