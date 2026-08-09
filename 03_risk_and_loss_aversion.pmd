@@ -1,15 +1,16 @@
 ---
-pmd: "0.1"
-title: "RoyalUr Research — Behavioral Features, Hazard Table & Loss Aversion"
+pmd: '0.1'
+title: RoyalUr Research - Behavioral Features, Hazard Table & Loss Aversion
 inputs:
-  - data/player_game_features.parquet
-  - output/21_engineered_features_bots.png
-  - output/22_risk_feature_vs_captured_rate.png
+- data/player_game_features.parquet
+- data/royalur.duckdb
+- src
 engines:
   python:
     command: "H:/GitHub/general-python-coding/royalur-cheat-detection/venv/Scripts/python.exe"
-timeout_default: "120s"
+timeout_default: 120s
 ---
+
 
 # RoyalUr Research — Behavioral Features & Loss Aversion
 
@@ -45,12 +46,29 @@ assert ctx.get("n_captured_positive") > 0, "captured_rate must be positive for c
 print("Loss-aversion fingerprint test passed.")
 ```
 
-## Hazard Table & Risk Exposure Evaluation
+```python {#plot_engineered_features depends-on=load_feature_data tags=viz}
+import sys
 
-Replaying moves reveals that per-square hazard independently recovers classic board safety features (safe entry/exit, rosette safety on square 8) without hardcoded geometry rules.
+sys.path.insert(0, str(project_root / "src"))
+import analyze_engineered_features as canonical
 
-```python {#feature_charts tags=viz}
-display.image("output/21_engineered_features_bots.png", name="21_engineered_features_bots.png")
-display.image("output/22_risk_feature_vs_captured_rate.png", name="22_risk_feature_vs_captured_rate.png")
-print("Figures generated from src/analyze_engineered_features.py and src/analyze_risk_feature.py")
+canonical.fig_path = lambda name: str(output_path(name))
+canonical.style()
+canonical.main()
+
+out_path = output_path("21_engineered_features_bots.png")
+print("Rendered the canonical engineered-features analysis from src/analyze_engineered_features.py")
+```
+```python {#plot_risk_feature depends-on=plot_engineered_features tags=viz}
+import sys
+
+sys.path.insert(0, str(project_root / "src"))
+import analyze_risk_feature as canonical
+
+canonical.fig_path = lambda name: str(output_path(name))
+canonical.style()
+canonical.main()
+
+out_path = output_path("22_risk_feature_vs_captured_rate.png")
+print("Rendered the canonical risk-feature analysis from src/analyze_risk_feature.py")
 ```

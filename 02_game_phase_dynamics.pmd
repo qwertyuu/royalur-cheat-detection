@@ -1,16 +1,15 @@
 ---
-pmd: "0.1"
-title: "RoyalUr Research — Game Phase & Structural Dynamics"
+pmd: '0.1'
+title: RoyalUr Research - Game Phase & Structural Dynamics
 inputs:
-  - data/phase_moves.parquet
-  - output/21_pieces_on_board_by_phase.png
-  - output/22_mobility_and_contact_by_phase.png
-  - output/23_rosette_and_timing_by_phase.png
+- data/phase_moves.parquet
+- src
 engines:
   python:
     command: "H:/GitHub/general-python-coding/royalur-cheat-detection/venv/Scripts/python.exe"
-timeout_default: "120s"
+timeout_default: 120s
 ---
+
 
 # RoyalUr Research — Game Phase & Structural Dynamics
 
@@ -30,7 +29,7 @@ df = pd.read_parquet("data/phase_moves.parquet")
 df["phase"] = pd.cut(df["rel_position"], bins=[-0.01, 0.33, 0.67, 1.01], labels=["early", "mid", "late"])
 print(f"Loaded {len(df):,} turn events from data/phase_moves.parquet across {df['game_id'].nunique():,} games")
 
-by_phase = df.groupby("phase")["pieces_on_board_total"].mean()
+by_phase = df.groupby("phase", observed=False)["pieces_on_board_total"].mean()
 print("Mean total pieces on board per phase:")
 for phase in ["early", "mid", "late"]:
     print(f"  {phase:>6}: {by_phase.get(phase, 0):.2f} pieces")
@@ -49,14 +48,14 @@ print("Phase dataset integrity verified.")
 
 Late game bear-off races require exact dice rolls, causing forced passes (zero legal moves) to roughly double in late game.
 
-```python {#forced_pass_analysis}
+```python {#forced_pass_analysis depends-on=load_phase_data}
 import pandas as pd
 
 df = pd.read_parquet("data/phase_moves.parquet")
 df["phase"] = pd.cut(df["rel_position"], bins=[-0.01, 0.33, 0.67, 1.01], labels=["early", "mid", "late"])
 df["is_forced_pass"] = (df["move_type"] == "forced_pass")
 
-pass_rates = df.groupby(["settings", "phase"])["is_forced_pass"].mean() * 100
+pass_rates = df.groupby(["settings", "phase"], observed=False)["is_forced_pass"].mean() * 100
 
 print("Forced pass rate (%) by variant and phase:")
 print(pass_rates.unstack().round(2).to_string())
@@ -64,9 +63,43 @@ print(pass_rates.unstack().round(2).to_string())
 ctx.set("finkel_late_pass_rate", float(pass_rates.get(("finkel", "late"), 0)))
 ```
 
-```python {#phase_charts tags=viz}
-display.image("output/21_pieces_on_board_by_phase.png", name="21_pieces_on_board_by_phase.png")
-display.image("output/22_mobility_and_contact_by_phase.png", name="22_mobility_and_contact_by_phase.png")
-display.image("output/23_rosette_and_timing_by_phase.png", name="23_rosette_and_timing_by_phase.png")
-print("Figures generated from src/analyze_phase.py")
+```python {#plot_board_occupancy depends-on=forced_pass_analysis tags=viz}
+import sys
+
+sys.path.insert(0, str(project_root / "src"))
+import analyze_phase as canonical
+
+canonical.fig_path = lambda name: str(output_path(name))
+canonical.style()
+canonical.plot_occupancy_curve(canonical.load())
+
+out_path = output_path("21_pieces_on_board_by_phase.png")
+print("Rendered the canonical phase-occupancy analysis from src/analyze_phase.py")
+```
+
+```python {#plot_mobility_and_contact depends-on=plot_board_occupancy tags=viz}
+import sys
+
+sys.path.insert(0, str(project_root / "src"))
+import analyze_phase as canonical
+
+canonical.fig_path = lambda name: str(output_path(name))
+canonical.style()
+canonical.plot_mobility_and_contact(canonical.load())
+
+out_path = output_path("22_mobility_and_contact_by_phase.png")
+print("Rendered the canonical mobility-and-contact analysis from src/analyze_phase.py")
+```
+```python {#plot_rosette_and_timing depends-on=plot_mobility_and_contact tags=viz}
+import sys
+
+sys.path.insert(0, str(project_root / "src"))
+import analyze_phase as canonical
+
+canonical.fig_path = lambda name: str(output_path(name))
+canonical.style()
+canonical.plot_rosette_and_timing(canonical.load())
+
+out_path = output_path("23_rosette_and_timing_by_phase.png")
+print("Rendered the canonical rosette-and-timing analysis from src/analyze_phase.py")
 ```

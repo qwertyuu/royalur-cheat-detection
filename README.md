@@ -84,9 +84,29 @@ royalur-cheat-detection/
 │   └── analyze_move_error_shape.py       # Error residual distribution shape analysis (Item 16-17)
 ├── tests/                                # Unit & integration test suite
 ├── NOTES.md                              # Chronological research log & detailed technical notes
-├── paddy_handoff.pmd                     # Interactive PMD research notebook
+├── paddy_handoff.pmd                     # Interactive PMD notebook: developer-facing handoff & summary
+├── 02_game_phase_dynamics.pmd            # Interactive PMD notebook: early/mid/late-game structural analysis
+├── 03_risk_and_loss_aversion.pmd         # Interactive PMD notebook: hazard table & loss-aversion fingerprints
 ├── pyproject.toml                        # Build configuration & metadata
 └── requirements.txt                      # Dependencies list
+```
+
+### Browsing the notebooks
+
+Each `.pmd` file is a self-contained, re-runnable notebook — narrative, code, and
+results in one plain-text document. To read one without executing anything, open
+it directly (it's valid Markdown). To recompute every number and chart from the
+underlying data:
+
+```bash
+pmd run paddy_handoff.pmd --fresh   # or 02_game_phase_dynamics.pmd / 03_risk_and_loss_aversion.pmd
+pmd render paddy_handoff.pmd --to html --out output/paddy_handoff.html
+```
+
+Or launch the interactive workbench to browse and re-run cells in the browser:
+
+```bash
+pmd workbench .
 ```
 
 ---
@@ -142,7 +162,7 @@ pytest
 ## 📜 Documentation & References
 
 - See [`NOTES.md`](NOTES.md) for the complete step-by-step progress history, empirical benchmarks, and developer handoff details.
-- See [`paddy_handoff.pmd`](paddy_handoff.pmd) for interactive notebook evaluation.
+- See [`paddy_handoff.pmd`](paddy_handoff.pmd), [`02_game_phase_dynamics.pmd`](02_game_phase_dynamics.pmd), and [`03_risk_and_loss_aversion.pmd`](03_risk_and_loss_aversion.pmd) for interactive, re-runnable notebook evaluation.
 
 ---
 

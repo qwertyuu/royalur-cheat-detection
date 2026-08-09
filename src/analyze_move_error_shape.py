@@ -34,18 +34,23 @@ def local_shape_z(target: pd.Series, human: pd.DataFrame) -> float:
     return (target["move_loss_std"] - baseline.mean()) / baseline.std(ddof=1)
 
 
-def main():
-    style()
+def load_scored_data() -> pd.DataFrame:
+    """Load only games with enough replayed decisions for shape matching."""
     data = pd.read_parquet(DATA_PATH).dropna(subset=["reconstructed_mean_move_delta", "move_loss_std"])
-    data = data[data["n_scored_moves"] >= 20].copy()
+    return data[data["n_scored_moves"] >= 20].copy()
+
+
+def split_bot_and_human_data(data: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Label confirmed bot runs and compute their matched-human residuals."""
     bots = pd.concat([data[(data["game_id"] == game_id) & (data["side"] == side)]
                       for game_id, side in BOT_SIDE.items()])
     human = data[~data["game_id"].isin(BOT_SIDE)].copy()
     bots["shape_z"] = bots.apply(local_shape_z, axis=1, human=human)
+    return bots, human
 
-    print("bot shape residuals (loss-spread z after matching average loss and move count):")
-    for i, row in enumerate(bots.itertuples(), start=1):
-        print(f"bot{i}: mean={row.reconstructed_mean_move_delta:.3f} std={row.move_loss_std:.3f} z={row.shape_z:+.2f}")
+
+def plot_move_error_shape(bots: pd.DataFrame, human: pd.DataFrame) -> None:
+    """Render the matched move-loss shape comparison used in the handoff."""
 
     fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.8))
     ax = axes[0]
@@ -90,6 +95,17 @@ def main():
     )
     fig.savefig(fig_path("24_move_error_shape.png"), dpi=160, bbox_inches="tight")
     plt.close(fig)
+
+
+def main():
+    style()
+    bots, human = split_bot_and_human_data(load_scored_data())
+
+    print("bot shape residuals (loss-spread z after matching average loss and move count):")
+    for i, row in enumerate(bots.itertuples(), start=1):
+        print(f"bot{i}: mean={row.reconstructed_mean_move_delta:.3f} std={row.move_loss_std:.3f} z={row.shape_z:+.2f}")
+
+    plot_move_error_shape(bots, human)
     print("saved plot 24 -> ../output")
 
 
