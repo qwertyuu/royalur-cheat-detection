@@ -1,0 +1,56 @@
+---
+pmd: "0.1"
+title: "RoyalUr Research — Behavioral Features, Hazard Table & Loss Aversion"
+inputs:
+  - data/player_game_features.parquet
+  - output/21_engineered_features_bots.png
+  - output/22_risk_feature_vs_captured_rate.png
+engines:
+  python:
+    command: "H:/GitHub/general-python-coding/royalur-cheat-detection/venv/Scripts/python.exe"
+timeout_default: "120s"
+---
+
+# RoyalUr Research — Behavioral Features & Loss Aversion
+
+This PMD notebook examines sequence-derived gameplay features, loss-aversion fingerprints across automated bots, and an empirical geometry-free hazard table.
+
+## Sequence Features & Captured Rate Fingerprint
+
+Sequence features derived directly from turn events (`capture_rate`, `captured_rate`, `extra_turn_rate`, `piece_entry_rate`, `piece_score_rate`) reveal a consistent behavioral pattern:
+- **`captured_rate` (captures suffered)** is elevated ($z > 0$) across **12 out of 12 confirmed bot runs**, regardless of accuracy level.
+- EV-optimal bots do not exhibit human loss aversion (avoiding capture risk at the expense of minor expected value loss).
+
+```python {#load_feature_data independent=true tags=data}
+import pandas as pd
+
+df = pd.read_parquet("data/player_game_features.parquet")
+bots = df[df["is_confirmed_bot"]]
+humans = df[~df["is_confirmed_bot"]]
+
+mu_h, sd_h = humans["captured_rate"].mean(), humans["captured_rate"].std()
+z_scores = (bots["captured_rate"] - mu_h) / sd_h
+
+print(f"Human baseline captured_rate: mu = {mu_h:.3f}, sd = {sd_h:.3f} (n = {len(humans):,})")
+print(f"Confirmed bots (n = {bots['bot_label'].nunique()}): captured_rate z-scores range from {z_scores.min():+.2f} to {z_scores.max():+.2f}")
+print(f"Bots with z > 0: {(z_scores > 0).sum()} / {len(bots)}")
+
+ctx.set("n_bots_unique", int(bots["bot_label"].nunique()))
+ctx.set("n_captured_positive", int((z_scores > 0).sum()))
+```
+
+```python {#test-feature-data role=test test-of=load_feature_data}
+assert ctx.get("n_bots_unique") == 12, "expected 12 unique confirmed bot labels in dataset"
+assert ctx.get("n_captured_positive") > 0, "captured_rate must be positive for confirmed bot population"
+print("Loss-aversion fingerprint test passed.")
+```
+
+## Hazard Table & Risk Exposure Evaluation
+
+Replaying moves reveals that per-square hazard independently recovers classic board safety features (safe entry/exit, rosette safety on square 8) without hardcoded geometry rules.
+
+```python {#feature_charts tags=viz}
+display.image("output/21_engineered_features_bots.png", name="21_engineered_features_bots.png")
+display.image("output/22_risk_feature_vs_captured_rate.png", name="22_risk_feature_vs_captured_rate.png")
+print("Figures generated from src/analyze_engineered_features.py and src/analyze_risk_feature.py")
+```

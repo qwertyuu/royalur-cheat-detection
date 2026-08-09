@@ -13,7 +13,7 @@ inputs:
   - output/24_move_error_shape.png
 engines:
   python:
-    command: "{document_dir}/venv/Scripts/python.exe"
+    command: "H:/GitHub/general-python-coding/royalur-cheat-detection/venv/Scripts/python.exe"
 timeout_default: "120s"
 ---
 
