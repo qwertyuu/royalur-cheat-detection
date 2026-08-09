@@ -20,26 +20,17 @@ import duckdb
 import pandas as pd
 
 import game_cache
+from confirmed_cheaters import ALL_NON_HUMAN_GAMES, ALL_NON_HUMAN_SIDES
 from verify_luck_mechanism import sample_game_ids
 
 GAMES_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "games.parquet")
 CROSSGAME_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "crossgame_consistency.parquet")
 OUT_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "player_game_features.parquet")
 
-CONFIRMED_BOTS = {
-    "6z7257126u1c7bvw": "bot1_first_available",
-    "o4fbiioeukbt21bb": "bot2_always_optimal",
-    "0cm1sr2sxgeebli4": "bot3",
-    "roanhawokz4m59ak": "bot4_subtle",
-    "lqd9tb97z69qcr0c": "bot5_subtlest_newacct",
-    "sov5lr88zykx9r96": "bot6",
-    "77ld91fi289xol87": "bot7",
-    "5khlcrin9bx8byve": "bot8",
-    "cn500f5kt9cgics0": "bot9",
-    "el705tttot560exz": "bot10",
-    "3sb47e6u6odorq9n": "bot11",
-    "dpud558w17lml4g4": "bot12",
-}
+# Twelve self-run bots plus account #13 (externally confirmed cheater) - see
+# src/confirmed_cheaters.py. Side-aware: only the confirmed account's own
+# side of a game gets labeled, never its human opponent.
+CONFIRMED_BOTS = ALL_NON_HUMAN_GAMES
 
 
 def gather_target_game_ids() -> list[str]:
@@ -109,7 +100,8 @@ def main():
             f = feats[turn]
             n_moves = f["decisions"]
             meta = meta_lookup.get((game_id, side))
-            bot_label = CONFIRMED_BOTS.get(game_id)
+            confirmed_side, confirmed_label = ALL_NON_HUMAN_SIDES.get(game_id, (None, None))
+            bot_label = confirmed_label if confirmed_side == side else None
             rows.append({
                 "game_id": game_id, "side": side,
                 "is_confirmed_bot": bot_label is not None,

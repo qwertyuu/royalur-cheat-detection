@@ -264,10 +264,15 @@ print("all 12 confirmed bots still present and still elevated on captures-suffer
 ```
 
 ```python {#quantization_baseline depends-on=bot_roster uses=bot_constants}
+import sys
+
+sys.path.insert(0, str(project_root / "src"))
 import numpy as np
 import pandas as pd
+from confirmed_cheaters import ALL_NON_HUMAN_GAMES
 
 timing = pd.read_parquet("data/timing_baseline_expanded.parquet").dropna(subset=["quant_tightness"])
+timing = timing[~timing["game_id"].isin(ALL_NON_HUMAN_GAMES)]
 human = timing["quant_tightness"].to_numpy()
 mu, sd = human.mean(), human.std(ddof=1)
 print(f"human timing baseline: n={len(human):,}  mean={mu:.3f}  sd={sd:.3f}")

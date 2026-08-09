@@ -122,6 +122,7 @@ import numpy as np
 import pandas as pd
 import game_cache
 from extract_timing_baseline import compute_side_timing
+from confirmed_cheaters import ALL_NON_HUMAN_GAMES
 
 game_sides = ctx.get("game_sides_finkel")
 game_ids = [g for g, _ in game_sides]
@@ -139,7 +140,10 @@ tdf = pd.DataFrame(rows).dropna(subset=["quant_tightness"])
 print(f"usable timing scores: {len(tdf)}/{len(rows)} games")
 print(tdf["quant_tightness"].describe().to_string())
 
+# Exclude every confirmed non-human game (the 12 bots + this account itself)
+# from the human reference baseline.
 human = pd.read_parquet("data/timing_baseline_expanded.parquet").dropna(subset=["quant_tightness"])
+human = human[~human["game_id"].isin(ALL_NON_HUMAN_GAMES)]
 mu, sd = human["quant_tightness"].mean(), human["quant_tightness"].std(ddof=1)
 z = (tdf["quant_tightness"].mean() - mu) / sd
 n_below_tightest_human = int((tdf["quant_tightness"] < human["quant_tightness"].min()).sum())
@@ -166,6 +170,7 @@ from royalur import LutReader
 from royalur.lut.board_encoder import SimpleGameStateEncoding
 import game_cache
 from extract_move_error_features import replay_errors, summarize, MODEL_PATH
+from confirmed_cheaters import ALL_NON_HUMAN_GAMES
 
 game_sides = ctx.get("game_sides_finkel")
 game_ids = [g for g, _ in game_sides]
@@ -191,9 +196,11 @@ edf = pd.DataFrame(rows).dropna(subset=["reconstructed_mean_move_delta"])
 print(f"replayed {len(rows)}/{len(raw)} games ({len(failures)} failures)")
 print(edf[["reconstructed_mean_move_delta", "optimal_move_rate", "large_error_rate", "move_loss_std"]].describe().to_string())
 
-# Human comparison population: reuse the already-scored move_error_features.parquet
+# Human comparison population: reuse the already-scored move_error_features.parquet,
+# excluding the 12 known bots (unlabeled in that file) as well as this account's own games.
 mef = pd.read_parquet("data/move_error_features.parquet").dropna(subset=["reconstructed_mean_move_delta"])
-mef_human = mef[~mef["game_id"].isin(game_ids)]
+excluded = set(game_ids) | set(ALL_NON_HUMAN_GAMES)
+mef_human = mef[~mef["game_id"].isin(excluded)]
 print(f"\npopulation (n={len(mef_human)}) reconstructed_mean_move_delta mean={mef_human['reconstructed_mean_move_delta'].mean():.4f}")
 print(f"account (n={len(edf)}) reconstructed_mean_move_delta mean={edf['reconstructed_mean_move_delta'].mean():.4f}")
 print(f"account optimal_move_rate mean={edf['optimal_move_rate'].mean():.4f} vs population {mef_human['optimal_move_rate'].mean():.4f}")
@@ -217,6 +224,7 @@ import sys
 sys.path.insert(0, str(project_root / "src"))
 import pandas as pd
 from analyze_move_error_shape import local_shape_z
+from confirmed_cheaters import ALL_NON_HUMAN_GAMES
 
 # Reuses move_error_profile's replay output (via ctx) instead of reloading
 # the LUT and re-replaying all games.
@@ -224,10 +232,13 @@ game_ids = ctx.get("game_ids_finkel")
 edf = pd.DataFrame(ctx.get("move_error_rows")).dropna(subset=["reconstructed_mean_move_delta", "move_loss_std"])
 edf = edf[edf["n_scored_moves"] >= 20].copy()
 
+# Exclude the 12 known bots (unlabeled in this file) as well as this
+# account's own games from the human match pool.
+excluded = set(game_ids) | set(ALL_NON_HUMAN_GAMES)
 human = pd.read_parquet("data/move_error_features.parquet").dropna(
     subset=["reconstructed_mean_move_delta", "move_loss_std"]
 )
-human = human[(human["n_scored_moves"] >= 20) & (~human["game_id"].isin(game_ids))].copy()
+human = human[(human["n_scored_moves"] >= 20) & (~human["game_id"].isin(excluded))].copy()
 
 edf["shape_z"] = edf.apply(local_shape_z, axis=1, human=human)
 print(f"shape_z across {len(edf)} matched games (accuracy + length matched vs. human baseline):")

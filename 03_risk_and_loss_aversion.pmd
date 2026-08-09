@@ -41,8 +41,8 @@ ctx.set("n_captured_positive", int((z_scores > 0).sum()))
 ```
 
 ```python {#test-feature-data role=test test-of=load_feature_data}
-assert ctx.get("n_bots_unique") == 12, "expected 12 unique confirmed bot labels in dataset"
-assert ctx.get("n_captured_positive") > 0, "captured_rate must be positive for confirmed bot population"
+assert ctx.get("n_bots_unique") == 13, "expected 13 unique confirmed non-human labels in dataset (12 bots + account #13)"
+assert ctx.get("n_captured_positive") > 0, "captured_rate must be positive for confirmed non-human population"
 print("Loss-aversion fingerprint test passed.")
 ```
 

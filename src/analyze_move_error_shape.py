@@ -11,9 +11,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from confirmed_cheaters import ALL_NON_HUMAN_GAMES
 from viz_common import BLUE, RED, add_caption, fig_path, strip_spines, style
 
 DATA_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "move_error_features.parquet")
+# The twelve bots this chart plots one bar each for (needs side, so a
+# separate small mapping rather than the shared registry).
 BOT_SIDE = {
     "6z7257126u1c7bvw": "light", "o4fbiioeukbt21bb": "light",
     "0cm1sr2sxgeebli4": "light", "roanhawokz4m59ak": "dark",
@@ -44,7 +47,9 @@ def split_bot_and_human_data(data: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataF
     """Label confirmed bot runs and compute their matched-human residuals."""
     bots = pd.concat([data[(data["game_id"] == game_id) & (data["side"] == side)]
                       for game_id, side in BOT_SIDE.items()])
-    human = data[~data["game_id"].isin(BOT_SIDE)].copy()
+    # Exclude every confirmed non-human game (bots + account #13), not just
+    # the twelve this chart plots - the human comparison pool must stay clean.
+    human = data[~data["game_id"].isin(ALL_NON_HUMAN_GAMES)].copy()
     bots["shape_z"] = bots.apply(local_shape_z, axis=1, human=human)
     return bots, human
 
