@@ -81,32 +81,35 @@ royalur-cheat-detection/
 │   ├── detect_sequential_quantization.py # Sequential window quantization detector (Item 14-15)
 │   ├── expand_timing_baseline.py         # Expanded 5,450 player-game timing baseline
 │   ├── extract_move_error_features.py    # Replay engine & solved table error shape scorer
-│   └── analyze_move_error_shape.py       # Error residual distribution shape analysis (Item 16-17)
+│   ├── analyze_move_error_shape.py       # Error residual distribution shape analysis (Item 16-17)
+│   └── confirmed_cheaters.py             # Registry of confirmed non-human accounts (excluded from human baselines)
 ├── tests/                                # Unit & integration test suite
+├── notebooks/                            # Interactive PMD notebooks (see below)
+│   ├── paddy_handoff.pmd                 # Developer-facing handoff & summary
+│   ├── 02_game_phase_dynamics.pmd        # Early/mid/late-game structural analysis
+│   ├── 03_risk_and_loss_aversion.pmd     # Hazard table & loss-aversion fingerprints
+│   └── 04_confirmed_cheater_case_study.pmd  # Externally-confirmed cheater account profile
 ├── NOTES.md                              # Chronological research log & detailed technical notes
-├── paddy_handoff.pmd                     # Interactive PMD notebook: developer-facing handoff & summary
-├── 02_game_phase_dynamics.pmd            # Interactive PMD notebook: early/mid/late-game structural analysis
-├── 03_risk_and_loss_aversion.pmd         # Interactive PMD notebook: hazard table & loss-aversion fingerprints
-├── 04_confirmed_cheater_case_study.pmd   # Interactive PMD notebook: externally-confirmed cheater account profile
 └── pyproject.toml                        # Build configuration & dependencies
 ```
 
 ### Browsing the notebooks
 
-Each `.pmd` file is a self-contained, re-runnable notebook — narrative, code, and
-results in one plain-text document. To read one without executing anything, open
-it directly (it's valid Markdown). To recompute every number and chart from the
-underlying data:
+All `.pmd` notebooks live under [`notebooks/`](notebooks/). Each is a
+self-contained, re-runnable notebook — narrative, code, and results in one
+plain-text document. To read one without executing anything, open it directly
+(it's valid Markdown). To recompute every number and chart from the
+underlying data, run from the repo root:
 
 ```bash
-pmd run paddy_handoff.pmd --fresh   # or any of 02_/03_/04_*.pmd
-pmd render paddy_handoff.pmd --to html --out output/paddy_handoff.html
+pmd run notebooks/paddy_handoff.pmd --fresh   # or any notebooks/*.pmd
+pmd render notebooks/paddy_handoff.pmd --to html --out output/paddy_handoff.html
 ```
 
 Or launch the interactive workbench to browse and re-run cells in the browser:
 
 ```bash
-pmd workbench .
+pmd workbench notebooks
 ```
 
 ---
@@ -162,7 +165,7 @@ pytest
 ## 📜 Documentation & References
 
 - See [`NOTES.md`](NOTES.md) for the complete step-by-step progress history, empirical benchmarks, and developer handoff details.
-- See [`paddy_handoff.pmd`](paddy_handoff.pmd), [`02_game_phase_dynamics.pmd`](02_game_phase_dynamics.pmd), [`03_risk_and_loss_aversion.pmd`](03_risk_and_loss_aversion.pmd), and [`04_confirmed_cheater_case_study.pmd`](04_confirmed_cheater_case_study.pmd) for interactive, re-runnable notebook evaluation.
+- See [`notebooks/`](notebooks/) — [`paddy_handoff.pmd`](notebooks/paddy_handoff.pmd), [`02_game_phase_dynamics.pmd`](notebooks/02_game_phase_dynamics.pmd), [`03_risk_and_loss_aversion.pmd`](notebooks/03_risk_and_loss_aversion.pmd), and [`04_confirmed_cheater_case_study.pmd`](notebooks/04_confirmed_cheater_case_study.pmd) — for interactive, re-runnable notebook evaluation.
 
 ---
 

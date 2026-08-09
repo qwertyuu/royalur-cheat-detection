@@ -2,8 +2,8 @@
 pmd: '0.1'
 title: RoyalUr Research - Game Phase & Structural Dynamics
 inputs:
-- data/phase_moves.parquet
-- src
+- ../data/phase_moves.parquet
+- ../src
 engines:
   python:
     command: "H:/GitHub/general-python-coding/royalur-cheat-detection/venv/Scripts/python.exe"
@@ -25,7 +25,7 @@ Game phase is divided into terciles of relative turn position (`rel_position` $\
 ```python {#load_phase_data independent=true tags=data}
 import pandas as pd
 
-df = pd.read_parquet("data/phase_moves.parquet")
+df = pd.read_parquet(project_root / "data" / "phase_moves.parquet")
 df["phase"] = pd.cut(df["rel_position"], bins=[-0.01, 0.33, 0.67, 1.01], labels=["early", "mid", "late"])
 print(f"Loaded {len(df):,} turn events from data/phase_moves.parquet across {df['game_id'].nunique():,} games")
 
@@ -51,7 +51,7 @@ Late game bear-off races require exact dice rolls, causing forced passes (zero l
 ```python {#forced_pass_analysis depends-on=load_phase_data}
 import pandas as pd
 
-df = pd.read_parquet("data/phase_moves.parquet")
+df = pd.read_parquet(project_root / "data" / "phase_moves.parquet")
 df["phase"] = pd.cut(df["rel_position"], bins=[-0.01, 0.33, 0.67, 1.01], labels=["early", "mid", "late"])
 df["is_forced_pass"] = (df["move_type"] == "forced_pass")
 

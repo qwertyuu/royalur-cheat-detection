@@ -2,13 +2,13 @@
 pmd: '0.1'
 title: RoyalUr Research - Confirmed Cheater Case Study (Account 13)
 inputs:
-- data/games.parquet
-- data/royalur.duckdb
-- data/timing_baseline_expanded.parquet
-- data/move_error_features.parquet
-- data/player_game_features.parquet
-- data/models/finkel.rgu
-- src
+- ../data/games.parquet
+- ../data/royalur.duckdb
+- ../data/timing_baseline_expanded.parquet
+- ../data/move_error_features.parquet
+- ../data/player_game_features.parquet
+- ../data/models/finkel.rgu
+- ../src
 engines:
   python:
     command: "H:/GitHub/general-python-coding/royalur-cheat-detection/venv/Scripts/python.exe"
@@ -50,7 +50,7 @@ PLAYER13_ID = "7wci4509jg2zncu"
 ```python {#profile independent=true tags=data uses=player_constants}
 import pandas as pd
 
-games = pd.read_parquet("data/games.parquet")
+games = pd.read_parquet(project_root / "data" / "games.parquet")
 u = games[games["user_public_id"] == PLAYER13_ID].copy()
 u_finkel = u[u["settings"] == "finkel"]
 pop = games[(games["settings"] == "finkel") & (games["user_public_id"] != PLAYER13_ID)]
@@ -89,7 +89,7 @@ print("account profile still shows extreme rating + well-below-population accura
 import duckdb
 
 game_ids = ctx.get("game_ids_finkel")
-con = duckdb.connect("data/royalur.duckdb", read_only=True)
+con = duckdb.connect(str(project_root / "data" / "royalur.duckdb"), read_only=True)
 cached = set(con.execute(
     "SELECT game_id FROM raw_games WHERE game_id = ANY(?)", [game_ids]
 ).df()["game_id"])
@@ -142,7 +142,7 @@ print(tdf["quant_tightness"].describe().to_string())
 
 # Exclude every confirmed non-human game (the 12 bots + this account itself)
 # from the human reference baseline.
-human = pd.read_parquet("data/timing_baseline_expanded.parquet").dropna(subset=["quant_tightness"])
+human = pd.read_parquet(project_root / "data" / "timing_baseline_expanded.parquet").dropna(subset=["quant_tightness"])
 human = human[~human["game_id"].isin(ALL_NON_HUMAN_GAMES)]
 mu, sd = human["quant_tightness"].mean(), human["quant_tightness"].std(ddof=1)
 z = (tdf["quant_tightness"].mean() - mu) / sd
@@ -198,7 +198,7 @@ print(edf[["reconstructed_mean_move_delta", "optimal_move_rate", "large_error_ra
 
 # Human comparison population: reuse the already-scored move_error_features.parquet,
 # excluding the 12 known bots (unlabeled in that file) as well as this account's own games.
-mef = pd.read_parquet("data/move_error_features.parquet").dropna(subset=["reconstructed_mean_move_delta"])
+mef = pd.read_parquet(project_root / "data" / "move_error_features.parquet").dropna(subset=["reconstructed_mean_move_delta"])
 excluded = set(game_ids) | set(ALL_NON_HUMAN_GAMES)
 mef_human = mef[~mef["game_id"].isin(excluded)]
 print(f"\npopulation (n={len(mef_human)}) reconstructed_mean_move_delta mean={mef_human['reconstructed_mean_move_delta'].mean():.4f}")
@@ -235,7 +235,7 @@ edf = edf[edf["n_scored_moves"] >= 20].copy()
 # Exclude the 12 known bots (unlabeled in this file) as well as this
 # account's own games from the human match pool.
 excluded = set(game_ids) | set(ALL_NON_HUMAN_GAMES)
-human = pd.read_parquet("data/move_error_features.parquet").dropna(
+human = pd.read_parquet(project_root / "data" / "move_error_features.parquet").dropna(
     subset=["reconstructed_mean_move_delta", "move_loss_std"]
 )
 human = human[(human["n_scored_moves"] >= 20) & (~human["game_id"].isin(excluded))].copy()
@@ -286,7 +286,7 @@ for game_id, game in raw.items():
         })
 
 cdf = pd.DataFrame(rows)
-pf = pd.read_parquet("data/player_game_features.parquet")
+pf = pd.read_parquet(project_root / "data" / "player_game_features.parquet")
 population = pf[pf["bot_label"].isna() & ~pf["is_confirmed_bot"]]
 mu_c, sd_c = population["captured_rate"].mean(), population["captured_rate"].std()
 account_z = (cdf["captured_rate"].mean() - mu_c) / sd_c

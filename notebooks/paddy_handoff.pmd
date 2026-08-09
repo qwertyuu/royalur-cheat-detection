@@ -2,12 +2,12 @@
 pmd: '0.1'
 title: RoyalUr cheat-detection - work recollection for Paddy
 inputs:
-- data/games.parquet
-- data/luck_mechanism_sample.parquet
-- data/timing_baseline_expanded.parquet
-- data/player_game_features.parquet
-- data/move_error_features.parquet
-- src
+- ../data/games.parquet
+- ../data/luck_mechanism_sample.parquet
+- ../data/timing_baseline_expanded.parquet
+- ../data/player_game_features.parquet
+- ../data/move_error_features.parquet
+- ../src
 engines:
   python:
     command: "H:/GitHub/general-python-coding/royalur-cheat-detection/venv/Scripts/python.exe"
@@ -20,11 +20,11 @@ timeout_default: 120s
 Hi Paddy — this is a recap of the statistical cheat-detection side project
 built on top of the royalur.net API, put together as a PMD notebook so every
 number below is *recomputed live from the underlying data* rather than typed
-from memory. Running `pmd run paddy_handoff.pmd --fresh` regenerates every
-figure in this document from scratch.
+from memory. Running `pmd run notebooks/paddy_handoff.pmd --fresh` from the
+repo root regenerates every figure in this document from scratch.
 
-Full blow-by-blow history (17 numbered work items) is in `NOTES.md` next to
-this file. This notebook pulls out the parts most relevant to you as the
+Full blow-by-blow history (17 numbered work items) is in `NOTES.md` at the
+repo root. This notebook pulls out the parts most relevant to you as the
 site's developer: the API behavior we found, the luck-mechanism reverse
 engineering you helped confirm, and the strongest signals for telling a bot
 from a human account.
@@ -50,7 +50,7 @@ accounts) are the only ground truth used anywhere below — every number about
 import os
 import pandas as pd
 
-games = pd.read_parquet("data/games.parquet")
+games = pd.read_parquet(project_root / "data" / "games.parquet")
 
 by_variant = games.groupby("settings").size() // 2  # 2 rows/game (one per side)
 ctx.set("n_player_game_rows", int(len(games)))
@@ -74,7 +74,7 @@ what a provably-fair commit-reveal RNG should look like.
 import pandas as pd
 from scipy import stats
 
-games = pd.read_parquet("data/games.parquet")
+games = pd.read_parquet(project_root / "data" / "games.parquet")
 d = games.dropna(subset=["mean_roll_delta", "initial_rating"])
 
 corrs = {}
@@ -117,8 +117,8 @@ reproduces the two checks that led us there.
 import pandas as pd
 from scipy import stats
 
-games = pd.read_parquet("data/games.parquet")
-sample = pd.read_parquet("data/luck_mechanism_sample.parquet")
+games = pd.read_parquet(project_root / "data" / "games.parquet")
+sample = pd.read_parquet(project_root / "data" / "luck_mechanism_sample.parquet")
 sample = sample.merge(games[["game_id", "side", "did_win"]], on=["game_id", "side"], how="left")
 sample = sample.dropna(subset=["api_mean_roll_delta", "raw_all", "did_win"])
 
@@ -174,7 +174,7 @@ import pandas as pd
 import numpy as np
 import statsmodels.api as sm
 
-games = pd.read_parquet("data/games.parquet")
+games = pd.read_parquet(project_root / "data" / "games.parquet")
 finkel = games[games["settings"] == "finkel"].dropna(
     subset=["mean_move_delta", "mean_roll_delta", "rating_diff", "did_win", "initial_rating"]
 )
@@ -229,7 +229,7 @@ BOT_TIGHTNESS = {
 ```python {#bot_roster depends-on=accuracy_and_win_drivers uses=bot_constants}
 import pandas as pd
 
-pf = pd.read_parquet("data/player_game_features.parquet")
+pf = pd.read_parquet(project_root / "data" / "player_game_features.parquet")
 bots = pf[pf["bot_label"].notna()]
 population = pf[pf["bot_label"].isna() & ~pf["is_confirmed_bot"]]
 mu_c, sd_c = population["captured_rate"].mean(), population["captured_rate"].std()
@@ -271,7 +271,7 @@ import numpy as np
 import pandas as pd
 from confirmed_cheaters import ALL_NON_HUMAN_GAMES
 
-timing = pd.read_parquet("data/timing_baseline_expanded.parquet").dropna(subset=["quant_tightness"])
+timing = pd.read_parquet(project_root / "data" / "timing_baseline_expanded.parquet").dropna(subset=["quant_tightness"])
 timing = timing[~timing["game_id"].isin(ALL_NON_HUMAN_GAMES)]
 human = timing["quant_tightness"].to_numpy()
 mu, sd = human.mean(), human.std(ddof=1)
@@ -339,7 +339,7 @@ scratch, independent of the API's own `mean_move_delta`.
 ```python {#move_error_shape depends-on=quantization_charts uses=bot_constants}
 import pandas as pd
 
-mef = pd.read_parquet("data/move_error_features.parquet").dropna(subset=["api_mean_move_delta"])
+mef = pd.read_parquet(project_root / "data" / "move_error_features.parquet").dropna(subset=["api_mean_move_delta"])
 corr = mef["api_mean_move_delta"].corr(mef["reconstructed_mean_move_delta"])
 mean_abs_diff = (mef["api_mean_move_delta"] - mef["reconstructed_mean_move_delta"]).abs().mean()
 print(f"reconstructed-vs-API mean_move_delta: corr={corr:.4f}  mean|diff|={mean_abs_diff:.4f}  n={len(mef):,}")

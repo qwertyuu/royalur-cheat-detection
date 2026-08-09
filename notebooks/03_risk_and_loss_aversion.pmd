@@ -2,9 +2,9 @@
 pmd: '0.1'
 title: RoyalUr Research - Behavioral Features, Hazard Table & Loss Aversion
 inputs:
-- data/player_game_features.parquet
-- data/royalur.duckdb
-- src
+- ../data/player_game_features.parquet
+- ../data/royalur.duckdb
+- ../src
 engines:
   python:
     command: "H:/GitHub/general-python-coding/royalur-cheat-detection/venv/Scripts/python.exe"
@@ -25,7 +25,7 @@ Sequence features derived directly from turn events (`capture_rate`, `captured_r
 ```python {#load_feature_data independent=true tags=data}
 import pandas as pd
 
-df = pd.read_parquet("data/player_game_features.parquet")
+df = pd.read_parquet(project_root / "data" / "player_game_features.parquet")
 bots = df[df["is_confirmed_bot"]]
 humans = df[~df["is_confirmed_bot"]]
 
