@@ -87,6 +87,7 @@ royalur-cheat-detection/
 ├── paddy_handoff.pmd                     # Interactive PMD notebook: developer-facing handoff & summary
 ├── 02_game_phase_dynamics.pmd            # Interactive PMD notebook: early/mid/late-game structural analysis
 ├── 03_risk_and_loss_aversion.pmd         # Interactive PMD notebook: hazard table & loss-aversion fingerprints
+├── 04_confirmed_cheater_case_study.pmd   # Interactive PMD notebook: externally-confirmed cheater account profile
 └── pyproject.toml                        # Build configuration & dependencies
 ```
 
@@ -98,7 +99,7 @@ it directly (it's valid Markdown). To recompute every number and chart from the
 underlying data:
 
 ```bash
-pmd run paddy_handoff.pmd --fresh   # or 02_game_phase_dynamics.pmd / 03_risk_and_loss_aversion.pmd
+pmd run paddy_handoff.pmd --fresh   # or any of 02_/03_/04_*.pmd
 pmd render paddy_handoff.pmd --to html --out output/paddy_handoff.html
 ```
 
@@ -161,7 +162,7 @@ pytest
 ## 📜 Documentation & References
 
 - See [`NOTES.md`](NOTES.md) for the complete step-by-step progress history, empirical benchmarks, and developer handoff details.
-- See [`paddy_handoff.pmd`](paddy_handoff.pmd), [`02_game_phase_dynamics.pmd`](02_game_phase_dynamics.pmd), and [`03_risk_and_loss_aversion.pmd`](03_risk_and_loss_aversion.pmd) for interactive, re-runnable notebook evaluation.
+- See [`paddy_handoff.pmd`](paddy_handoff.pmd), [`02_game_phase_dynamics.pmd`](02_game_phase_dynamics.pmd), [`03_risk_and_loss_aversion.pmd`](03_risk_and_loss_aversion.pmd), and [`04_confirmed_cheater_case_study.pmd`](04_confirmed_cheater_case_study.pmd) for interactive, re-runnable notebook evaluation.
 
 ---
 

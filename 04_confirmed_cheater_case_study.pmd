@@ -1,0 +1,292 @@
+---
+pmd: '0.1'
+title: RoyalUr Research - Confirmed Cheater Case Study (Account 13)
+inputs:
+- data/games.parquet
+- data/royalur.duckdb
+- data/timing_baseline_expanded.parquet
+- data/move_error_features.parquet
+- data/player_game_features.parquet
+- data/models/finkel.rgu
+- src
+engines:
+  python:
+    command: "H:/GitHub/general-python-coding/royalur-cheat-detection/venv/Scripts/python.exe"
+timeout_default: 120s
+---
+
+# Confirmed cheater case study: account #13
+
+Externally confirmed as a cheater (not something we're inferring purely
+from the stats below), referred via
+`https://royalur.net/g/tjjgh5j5s4yjezc1` — a "computer" mode game against
+the built-in bot, not itself ranked ground truth. The dark-side human
+account in that game has a long ranked history, though, so this notebook
+profiles that instead. Keyed throughout by the account's opaque
+`user_public_id`, never by username, so nothing identifying lands in
+committed output — same convention as `game_id` in `paddy_handoff.pmd`'s
+twelve confirmed bots.
+
+**This account does not match the twelve confirmed bots' signature.**
+Those were caught on scripted-input timing quantization and a "lumpy"
+mostly-perfect-with-occasional-misses error shape. This account has
+ordinary human timing, unremarkable captures-suffered, and an error
+distribution that's *smoother* than matched humans rather than lumpier.
+Its only extreme property is sustained near-optimal accuracy — 88.8%
+solved-optimal moves, average loss a quarter of the population's — across
+492 ranked games and a rating (4231) no other account in the dataset
+approaches. Read together with the external confirmation, the most
+consistent interpretation is a human getting move-by-move solver
+assistance on most decisions rather than an automated client: exactly the
+"deliberately human-paced cheat" the timing and shape signals were
+already flagged as blind to. Kept here as evidence that accuracy is
+still the one signal that catches this profile, and that the other three
+signals can all read clean simultaneously.
+
+```python {#player_constants role=lib}
+PLAYER13_ID = "7wci4509jg2zncu"
+```
+
+```python {#profile independent=true tags=data uses=player_constants}
+import pandas as pd
+
+games = pd.read_parquet("data/games.parquet")
+u = games[games["user_public_id"] == PLAYER13_ID].copy()
+u_finkel = u[u["settings"] == "finkel"]
+pop = games[(games["settings"] == "finkel") & (games["user_public_id"] != PLAYER13_ID)]
+ctx.set("game_sides_finkel", [[g, s] for g, s in zip(u_finkel["game_id"], u_finkel["side"])])
+
+print(f"total ranked games: {len(u)}  (finkel={len(u_finkel)})")
+print(f"date range: {u['started_at'].min()} .. {u['started_at'].max()}")
+print(f"win rate: {u['did_win'].mean():.3f}")
+print()
+print(f"finkel rating range: {u_finkel['initial_rating'].min():.1f} .. {u_finkel['initial_rating'].max():.1f}")
+rating_pctile = (pop["initial_rating"] < u_finkel["initial_rating"].max()).mean()
+print(f"peak rating percentile vs. population: {rating_pctile:.4%}")
+print()
+print(f"account mean_move_delta (accuracy loss):     {u_finkel['mean_move_delta'].mean():.4f}")
+print(f"population mean_move_delta (accuracy loss):  {pop['mean_move_delta'].mean():.4f}")
+print(f"account mean_roll_delta (luck):               {u_finkel['mean_roll_delta'].mean():+.4f}")
+print(f"population mean_roll_delta (luck):            {pop['mean_roll_delta'].mean():+.4f}")
+
+ctx.set("n_games", int(len(u)))
+ctx.set("n_finkel", int(len(u_finkel)))
+ctx.set("win_rate", float(u["did_win"].mean()))
+ctx.set("rating_pctile", float(rating_pctile))
+ctx.set("acc_move_delta", float(u_finkel["mean_move_delta"].mean()))
+ctx.set("pop_move_delta", float(pop["mean_move_delta"].mean()))
+ctx.set("game_ids_finkel", u_finkel["game_id"].tolist())
+```
+
+```python {#test-profile role=test test-of=profile}
+assert ctx.get("n_finkel") > 100, "expected a substantial ranked history for this account"
+assert ctx.get("rating_pctile") > 0.99, "peak rating no longer in the extreme tail"
+assert ctx.get("acc_move_delta") < ctx.get("pop_move_delta"), "account accuracy loss no longer below population average"
+print("account profile still shows extreme rating + well-below-population accuracy loss.")
+```
+
+```python {#cache_overlap depends-on=profile}
+import duckdb
+
+game_ids = ctx.get("game_ids_finkel")
+con = duckdb.connect("data/royalur.duckdb", read_only=True)
+cached = set(con.execute(
+    "SELECT game_id FROM raw_games WHERE game_id = ANY(?)", [game_ids]
+).df()["game_id"])
+con.close()
+
+missing = [g for g in game_ids if g not in cached]
+print(f"{len(cached)}/{len(game_ids)} finkel games already cached locally; {len(missing)} would need an API fetch")
+
+ctx.set("n_cached", len(cached))
+ctx.set("n_missing", len(missing))
+```
+
+```python {#fetch_cache depends-on=cache_overlap uses=player_constants timeout=600s}
+import sys
+
+sys.path.insert(0, str(project_root / "src"))
+import game_cache
+
+game_ids = ctx.get("game_ids_finkel")
+con = game_cache.ensure_cached(game_ids)
+con.close()
+print(f"cache now covers all {len(game_ids)} requested finkel games")
+```
+
+```python {#timing_profile depends-on=fetch_cache uses=player_constants}
+import sys
+
+sys.path.insert(0, str(project_root / "src"))
+import numpy as np
+import pandas as pd
+import game_cache
+from extract_timing_baseline import compute_side_timing
+
+game_sides = ctx.get("game_sides_finkel")
+game_ids = [g for g, _ in game_sides]
+side_by_id = dict(game_sides)
+
+raw = game_cache.get_raw(game_ids)
+rows = []
+for game_id, game in raw.items():
+    side = side_by_id[game_id]
+    side_key = "light" if side == "light" else "dark"
+    timing = compute_side_timing(game.get("contents", {}).get("states", []))
+    rows.append({"game_id": game_id, **timing[side_key]})
+
+tdf = pd.DataFrame(rows).dropna(subset=["quant_tightness"])
+print(f"usable timing scores: {len(tdf)}/{len(rows)} games")
+print(tdf["quant_tightness"].describe().to_string())
+
+human = pd.read_parquet("data/timing_baseline_expanded.parquet").dropna(subset=["quant_tightness"])
+mu, sd = human["quant_tightness"].mean(), human["quant_tightness"].std(ddof=1)
+z = (tdf["quant_tightness"].mean() - mu) / sd
+n_below_tightest_human = int((tdf["quant_tightness"] < human["quant_tightness"].min()).sum())
+print(f"\nhuman baseline: mean={mu:.3f} sd={sd:.3f} (n={len(human):,})")
+print(f"account mean quant_tightness={tdf['quant_tightness'].mean():.3f}  z={z:+.2f}")
+print(f"{n_below_tightest_human}/{len(tdf)} of this account's games score below the single tightest human in the baseline")
+
+ctx.set("timing_z", float(z))
+ctx.set("n_timing_games", int(len(tdf)))
+```
+
+```python {#test-timing role=test test-of=timing_profile}
+assert ctx.get("n_timing_games") > 50, "expected enough usable timing games to say anything"
+print(f"timing z-score: {ctx.get('timing_z'):+.2f} across {ctx.get('n_timing_games')} games")
+```
+
+```python {#move_error_profile depends-on=fetch_cache uses=player_constants timeout=600s}
+import sys
+
+sys.path.insert(0, str(project_root / "src"))
+import numpy as np
+import pandas as pd
+from royalur import LutReader
+from royalur.lut.board_encoder import SimpleGameStateEncoding
+import game_cache
+from extract_move_error_features import replay_errors, summarize, MODEL_PATH
+
+game_sides = ctx.get("game_sides_finkel")
+game_ids = [g for g, _ in game_sides]
+side_by_id = dict(game_sides)
+side_key_to_turn = {"light": "L", "dark": "D"}
+
+raw = game_cache.get_raw(game_ids)
+lut = LutReader(MODEL_PATH).read()
+encoder = SimpleGameStateEncoding()
+
+rows, failures = [], []
+for game_id, game in raw.items():
+    side = side_by_id[game_id]
+    turn = side_key_to_turn[side]
+    try:
+        losses = replay_errors(game, lut, encoder)
+    except Exception as exc:
+        failures.append((game_id, str(exc)))
+        continue
+    rows.append({"game_id": game_id, **summarize(losses[turn])})
+
+edf = pd.DataFrame(rows).dropna(subset=["reconstructed_mean_move_delta"])
+print(f"replayed {len(rows)}/{len(raw)} games ({len(failures)} failures)")
+print(edf[["reconstructed_mean_move_delta", "optimal_move_rate", "large_error_rate", "move_loss_std"]].describe().to_string())
+
+# Human comparison population: reuse the already-scored move_error_features.parquet
+mef = pd.read_parquet("data/move_error_features.parquet").dropna(subset=["reconstructed_mean_move_delta"])
+mef_human = mef[~mef["game_id"].isin(game_ids)]
+print(f"\npopulation (n={len(mef_human)}) reconstructed_mean_move_delta mean={mef_human['reconstructed_mean_move_delta'].mean():.4f}")
+print(f"account (n={len(edf)}) reconstructed_mean_move_delta mean={edf['reconstructed_mean_move_delta'].mean():.4f}")
+print(f"account optimal_move_rate mean={edf['optimal_move_rate'].mean():.4f} vs population {mef_human['optimal_move_rate'].mean():.4f}")
+
+ctx.set("n_move_error_games", int(len(edf)))
+ctx.set("account_move_delta_reconstructed", float(edf["reconstructed_mean_move_delta"].mean()))
+ctx.set("account_optimal_move_rate", float(edf["optimal_move_rate"].mean()))
+# Persist the per-game replay rows so shape_profile can reuse them instead of
+# reloading the 827MB LUT and re-replaying all 492 games a second time.
+ctx.set("move_error_rows", edf.to_dict(orient="records"))
+```
+
+```python {#test-move-error role=test test-of=move_error_profile}
+assert ctx.get("n_move_error_games") > 50, "expected enough replayed games to say anything"
+print(f"reconstructed accuracy: {ctx.get('account_move_delta_reconstructed'):.4f}  optimal-move rate: {ctx.get('account_optimal_move_rate'):.4f}")
+```
+
+```python {#shape_profile depends-on=move_error_profile}
+import sys
+
+sys.path.insert(0, str(project_root / "src"))
+import pandas as pd
+from analyze_move_error_shape import local_shape_z
+
+# Reuses move_error_profile's replay output (via ctx) instead of reloading
+# the LUT and re-replaying all games.
+game_ids = ctx.get("game_ids_finkel")
+edf = pd.DataFrame(ctx.get("move_error_rows")).dropna(subset=["reconstructed_mean_move_delta", "move_loss_std"])
+edf = edf[edf["n_scored_moves"] >= 20].copy()
+
+human = pd.read_parquet("data/move_error_features.parquet").dropna(
+    subset=["reconstructed_mean_move_delta", "move_loss_std"]
+)
+human = human[(human["n_scored_moves"] >= 20) & (~human["game_id"].isin(game_ids))].copy()
+
+edf["shape_z"] = edf.apply(local_shape_z, axis=1, human=human)
+print(f"shape_z across {len(edf)} matched games (accuracy + length matched vs. human baseline):")
+print(edf["shape_z"].describe().to_string())
+n_positive = int((edf["shape_z"] > 1).sum())
+n_negative = int((edf["shape_z"] < -1).sum())
+print(f"\n{n_positive}/{len(edf)} games >1 SD lumpier than matched humans (the bot-like direction)")
+print(f"{n_negative}/{len(edf)} games >1 SD smoother/tighter than matched humans")
+
+ctx.set("shape_z_mean", float(edf["shape_z"].mean()))
+ctx.set("n_shape_games", int(len(edf)))
+ctx.set("n_shape_positive", n_positive)
+```
+
+```python {#test-shape role=test test-of=shape_profile}
+assert ctx.get("n_shape_games") > 50, "expected enough matched games to say anything"
+print(f"mean shape_z: {ctx.get('shape_z_mean'):+.2f} across {ctx.get('n_shape_games')} games")
+```
+
+```python {#captured_rate_profile depends-on=fetch_cache uses=player_constants}
+import sys
+
+sys.path.insert(0, str(project_root / "src"))
+import pandas as pd
+import game_cache
+from engineer_features import compute_features
+
+game_sides = ctx.get("game_sides_finkel")
+game_ids = [g for g, _ in game_sides]
+side_by_id = dict(game_sides)
+side_key_to_turn = {"light": "L", "dark": "D"}
+
+raw = game_cache.get_raw(game_ids)
+rows = []
+for game_id, game in raw.items():
+    side = side_by_id[game_id]
+    turn = side_key_to_turn[side]
+    feats = compute_features(game)[turn]
+    n_moves = feats["decisions"]
+    if n_moves:
+        rows.append({
+            "game_id": game_id,
+            "captured_rate": feats["captures_suffered"] / n_moves,
+            "capture_rate": feats["captures_made"] / n_moves,
+        })
+
+cdf = pd.DataFrame(rows)
+pf = pd.read_parquet("data/player_game_features.parquet")
+population = pf[pf["bot_label"].isna() & ~pf["is_confirmed_bot"]]
+mu_c, sd_c = population["captured_rate"].mean(), population["captured_rate"].std()
+account_z = (cdf["captured_rate"].mean() - mu_c) / sd_c
+
+print(f"account captured_rate mean={cdf['captured_rate'].mean():.4f} (n={len(cdf)})")
+print(f"population captured_rate mean={mu_c:.4f} sd={sd_c:.4f}")
+print(f"account z-score: {account_z:+.2f}")
+
+ctx.set("captured_rate_z", float(account_z))
+```
+
+```python {#test-captured-rate role=test test-of=captured_rate_profile}
+print(f"captured_rate z-score: {ctx.get('captured_rate_z'):+.2f}")
+```

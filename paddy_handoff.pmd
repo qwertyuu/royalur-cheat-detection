@@ -381,12 +381,19 @@ print("Rendered the canonical matched move-error analysis from src/analyze_move_
   `states[].time` field). It would not catch a deliberately human-paced
   cheat, but as a low-cost tripwire against scripted/polled clients it's a
   large, clean effect (multiple sigma) on every bot we've tested so far.
-- **Everything above rests on twelve confirmed games.** That's enough to
-  find real, replicated patterns (captures-suffered is 12/12 in the same
-  direction), but not enough to certify any single detector as
-  production-ready. If you're ever able to point us at more confirmed
-  cheating accounts (or run a controlled test yourself), that's the single
-  highest-value next step — every "cheat model" upstream of that is still a
-  guess dressed up in statistics.
+- **A 13th confirmed-cheater account changes the picture** (see
+  `04_confirmed_cheater_case_study.pmd`). Unlike the twelve bots below, this
+  account has ordinary human timing, unremarkable captures-suffered, and a
+  smooth (not lumpy) error shape — only accuracy catches it. That's exactly
+  the human-paced blind spot flagged above, now with a real example: timing
+  quantization alone would have cleared this account.
+- **Everything above rests on twelve confirmed bot games plus that one
+  account.** That's enough to find real, replicated patterns (captures-suffered
+  is 12/12 in the same direction for the bots), but not enough to certify any
+  single detector as production-ready — and the 13th case is a live
+  counterexample to relying on timing/shape alone. If you're ever able to
+  point us at more confirmed cheating accounts (or run a controlled test
+  yourself), that's the single highest-value next step — every "cheat model"
+  upstream of that is still a guess dressed up in statistics.
 
 — Raphaël
